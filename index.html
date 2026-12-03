@@ -1,0 +1,836 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cyanotype — a feed that teaches you something</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B1826">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="description" content="A scrolling feed of things worth knowing, pulled from open sources and tuned to what you tell it you like.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230B1826'/%3E%3Crect x='6' y='7' width='4' height='18' fill='%23E8D44D'/%3E%3Crect x='13' y='7' width='13' height='3' fill='%23A8C4DC'/%3E%3Crect x='13' y='14' width='13' height='3' fill='%23A8C4DC'/%3E%3Crect x='13' y='21' width='8' height='3' fill='%23A8C4DC'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300;0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Archivo:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#0B1826;
+  --ink-2:#10233A;
+  --ink-3:#17304C;
+  --rule:#2B4A68;
+  --paper:#DEE9F2;
+  --paper-dim:#93AEC6;
+  --paper-faint:#5E7B96;
+  --sulfur:#E8D44D;
+  --celadon:#86C8A8;
+  --lilac:#AFA2DC;
+  --chalk:#9FC3DF;
+  --serif:'Newsreader',ui-serif,Georgia,'Times New Roman',serif;
+  --sans:'Archivo',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --pad:clamp(20px,5.5vw,34px);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;height:100%;background:var(--ink)}
+body{
+  font-family:var(--sans);
+  color:var(--paper);
+  overflow:hidden;
+  text-rendering:optimizeLegibility;
+  -webkit-font-smoothing:antialiased;
+}
+body::after{
+  content:'';position:fixed;inset:0;pointer-events:none;z-index:50;opacity:.045;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--sulfur);outline-offset:3px}
+a{color:var(--chalk)}
+
+/* ---------- feed ---------- */
+#feed{
+  height:100dvh;overflow-y:scroll;scroll-snap-type:y mandatory;
+  overscroll-behavior-y:contain;scrollbar-width:none;
+}
+#feed::-webkit-scrollbar{display:none}
+.card{
+  height:100dvh;scroll-snap-align:start;scroll-snap-stop:always;
+  display:flex;flex-direction:column;position:relative;
+  padding:max(18px,env(safe-area-inset-top)) 0 max(14px,env(safe-area-inset-bottom));
+}
+.stripe{position:absolute;left:0;top:0;bottom:0;width:5px;background:var(--chalk)}
+.card[data-kind=quiz] .stripe{background:var(--sulfur)}
+.card[data-kind=positive] .stripe{background:var(--celadon)}
+.card[data-kind=onthisday] .stripe{background:var(--lilac)}
+.card[data-kind=spark] .stripe{background:#D98FA0}
+.card[data-kind=status] .stripe{background:var(--rule)}
+
+.inner{
+  flex:1;min-height:0;display:flex;flex-direction:column;
+  padding:48px var(--pad) 0 calc(var(--pad) - 2px);overflow-y:auto;scrollbar-width:none;
+}
+.content{margin-block:auto;width:100%;padding-bottom:8px}
+.inner::-webkit-scrollbar{display:none}
+.card.in .reveal{opacity:1;transform:none}
+.reveal{opacity:0;transform:translateY(10px);transition:opacity .5s ease,transform .5s ease}
+.reveal:nth-child(2){transition-delay:.06s}
+.reveal:nth-child(3){transition-delay:.12s}
+@media (prefers-reduced-motion:reduce){.reveal{opacity:1;transform:none;transition:none}}
+
+.src{
+  flex:0 0 auto;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;
+  font-size:11.5px;letter-spacing:.06em;color:var(--paper-faint);
+  padding:0 0 4px;font-weight:500;
+}
+.src b{color:var(--paper-dim);font-weight:600}
+.src .dot{color:var(--rule)}
+
+figure{margin:0 0 20px;background:var(--ink-3);border-radius:2px;overflow:hidden;position:relative;flex:0 0 auto}
+figure::after{content:'';position:absolute;inset:0;background:linear-gradient(180deg,rgba(11,24,38,0) 55%,rgba(11,24,38,.9));pointer-events:none}
+figure img{
+  display:block;width:100%;height:clamp(140px,26vh,240px);object-fit:cover;
+  filter:grayscale(1) contrast(1.15) brightness(1.05);
+  mix-blend-mode:screen;opacity:.8;
+}
+
+h2{
+  font-family:var(--serif);font-weight:500;font-optical-sizing:auto;
+  font-size:clamp(27px,7.2vw,38px);line-height:1.1;letter-spacing:-.016em;
+  margin:0 0 16px;max-width:22ch;color:#EFF5FA;
+}
+.body{
+  font-family:var(--serif);font-weight:400;
+  font-size:clamp(16.5px,4.3vw,19px);line-height:1.6;
+  color:var(--paper);max-width:40ch;margin:0;
+}
+.body em{font-style:italic;color:#F3F7FB}
+.year{
+  font-family:var(--serif);font-size:clamp(44px,13vw,64px);font-weight:300;
+  line-height:.9;color:var(--lilac);margin:0 0 14px;letter-spacing:-.03em;
+}
+.spacer{flex:1 1 auto;min-height:18px}
+
+/* ---------- quiz ---------- */
+.opts{list-style:none;margin:4px 0 0;padding:0;display:flex;flex-direction:column;gap:9px;max-width:42ch}
+.opt{
+  width:100%;text-align:left;padding:13px 15px;border:1px solid var(--rule);
+  border-radius:2px;background:rgba(23,48,76,.45);font-size:15.5px;line-height:1.35;
+  display:flex;gap:11px;align-items:flex-start;transition:border-color .18s,background .18s;
+}
+.opt .key{color:var(--paper-faint);font-size:12px;font-weight:600;padding-top:2px;min-width:12px}
+.opt[data-state=right]{border-color:var(--sulfur);background:rgba(232,212,77,.14)}
+.opt[data-state=right] .key{color:var(--sulfur)}
+.opt[data-state=wrong]{border-color:#7A4756;background:rgba(122,71,86,.22);opacity:.75}
+.opt[disabled]{cursor:default}
+.verdict{font-family:var(--serif);font-size:17px;margin:16px 0 0;color:var(--sulfur);min-height:1px}
+
+/* ---------- actions ---------- */
+.acts{
+  flex:0 0 auto;display:flex;align-items:stretch;gap:0;
+  margin:0 var(--pad);border-top:1px solid var(--rule);
+}
+.acts button,.acts a{
+  flex:1;padding:16px 2px 6px;font-size:11px;font-weight:500;letter-spacing:.01em;white-space:nowrap;
+  color:var(--paper-dim);display:flex;flex-direction:column;align-items:center;gap:6px;
+}
+.acts a{text-decoration:none}
+.acts button:active,.acts a:active{color:var(--paper)}
+.acts .glyph{font-size:17px;line-height:1;color:var(--paper-faint)}
+.acts button[data-on=true]{color:var(--sulfur)}
+.acts button[data-on=true] .glyph{color:var(--sulfur)}
+.acts .sep{width:1px;background:var(--rule);margin:14px 0 10px;flex:0 0 1px}
+.why{
+  margin:0 var(--pad);font-size:12px;line-height:1.5;color:var(--paper-faint);
+  max-height:0;overflow:hidden;transition:max-height .25s ease,padding .25s ease;padding:0;
+}
+.why.open{max-height:140px;padding:12px 0 2px}
+.why b{color:var(--paper-dim);font-weight:600}
+
+/* ---------- chrome ---------- */
+#top{
+  position:fixed;top:0;left:0;right:0;z-index:20;display:flex;align-items:center;
+  justify-content:space-between;gap:12px;
+  padding:max(10px,env(safe-area-inset-top)) 14px 10px 16px;
+  background:linear-gradient(180deg,var(--ink) 55%,rgba(11,24,38,0));
+}
+#top .mark{font-family:var(--serif);font-size:16px;font-weight:500;letter-spacing:-.01em;color:var(--paper-dim)}
+#top .mark span{color:var(--sulfur)}
+#top button{font-size:12.5px;color:var(--paper-dim);padding:6px 10px;border:1px solid var(--rule);border-radius:2px}
+
+.sheet{
+  position:fixed;inset:0;z-index:40;background:var(--ink);
+  display:flex;flex-direction:column;overflow-y:auto;
+  padding:max(26px,env(safe-area-inset-top)) var(--pad) max(26px,env(safe-area-inset-bottom));
+}
+.sheet[hidden]{display:none}
+.sheet h1{font-family:var(--serif);font-weight:400;font-size:clamp(30px,8vw,42px);line-height:1.08;letter-spacing:-.02em;margin:6px 0 10px;max-width:20ch}
+.sheet h1 i{font-style:italic}
+.sheet p.lede{font-family:var(--serif);font-weight:300;font-size:17px;line-height:1.6;color:var(--paper-dim);max-width:38ch;margin:0 0 26px}
+.sheet h3{font-family:var(--serif);font-size:17px;font-weight:400;color:var(--paper-dim);margin:30px 0 12px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 6px}
+.chip{
+  padding:9px 14px;border:1px solid var(--rule);border-radius:999px;
+  font-size:13.5px;color:var(--paper-dim);transition:all .15s;
+}
+.chip[aria-pressed=true]{background:var(--paper);border-color:var(--paper);color:var(--ink);font-weight:500}
+.seg{display:flex;border:1px solid var(--rule);border-radius:2px;overflow:hidden;max-width:380px}
+.seg button{flex:1;padding:11px 6px;font-size:13px;color:var(--paper-dim);border-right:1px solid var(--rule)}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed=true]{background:var(--celadon);color:#07140C;font-weight:600}
+.go{
+  margin:30px 0 0;padding:16px;width:100%;max-width:380px;background:var(--sulfur);color:#1A1604;
+  font-size:15px;font-weight:600;border-radius:2px;letter-spacing:.01em;
+}
+.ghost{margin-top:14px;padding:13px;width:100%;max-width:380px;border:1px solid var(--rule);border-radius:2px;font-size:13.5px;color:var(--paper-dim)}
+.fine{font-size:11.5px;line-height:1.6;color:var(--paper-faint);margin:30px 0 0;max-width:42ch}
+.fine a{color:var(--paper-faint);text-decoration:underline}
+.saved-item{border-top:1px solid var(--rule);padding:14px 0}
+.saved-item .t{font-family:var(--serif);font-size:16.5px;line-height:1.3;margin:0 0 5px;display:block;color:var(--paper);text-decoration:none}
+.saved-item .m{font-size:11.5px;color:var(--paper-faint)}
+.empty{font-family:var(--serif);font-size:17px;color:var(--paper-faint);line-height:1.6;margin:10px 0}
+
+#load{
+  position:fixed;left:0;right:0;bottom:0;z-index:15;height:2px;background:var(--ink-3);
+  transform:scaleX(0);transform-origin:left;transition:transform .3s;
+}
+#load.on{animation:crawl 1.4s ease-in-out infinite}
+@keyframes crawl{0%{transform:scaleX(0)}50%{transform:scaleX(.7)}100%{transform:scaleX(0);transform-origin:right}}
+.hint{
+  position:fixed;left:50%;transform:translateX(-50%);bottom:calc(104px + env(safe-area-inset-bottom));
+  z-index:18;font-size:11.5px;letter-spacing:.06em;color:var(--paper-faint);
+  pointer-events:none;transition:opacity .4s;
+}
+</style>
+</head>
+<body>
+
+<div id="top" hidden>
+  <div class="mark">Cyano<span>type</span></div>
+  <div style="display:flex;gap:8px">
+    <button id="btn-saved" type="button">Saved</button>
+    <button id="btn-tune" type="button">Tune</button>
+  </div>
+</div>
+
+<main id="feed" hidden tabindex="-1" aria-label="Learning feed"></main>
+<div id="load"></div>
+<div class="hint" id="hint" hidden>scroll</div>
+
+<!-- onboarding / tuning -->
+<section class="sheet" id="sheet-tune" hidden>
+  <h1>What are you <i>curious</i> about?</h1>
+  <p class="lede">Pick a few. The feed starts here and then follows what you tell it to show more of.</p>
+  <div class="chips" id="topic-chips"></div>
+  <h3>How much encouragement in the mix?</h3>
+  <div class="seg" id="pos-seg">
+    <button type="button" data-v="0">None</button>
+    <button type="button" data-v="1">Now and then</button>
+    <button type="button" data-v="2">Often</button>
+  </div>
+  <button class="go" id="btn-start" type="button">Start reading</button>
+  <button class="ghost" id="btn-reset" type="button">Forget what I've liked and start over</button>
+  <p class="fine">Articles and quiz questions come from <a href="https://en.wikipedia.org" target="_blank" rel="noopener">Wikipedia</a> and the <a href="https://opentdb.com" target="_blank" rel="noopener">Open Trivia Database</a>, both CC BY-SA 4.0. Everything you like, save or skip stays in this browser — there is no account and no server.</p>
+</section>
+
+<!-- saved -->
+<section class="sheet" id="sheet-saved" hidden>
+  <h1>Saved</h1>
+  <div id="saved-list"></div>
+  <button class="ghost" id="btn-close-saved" type="button" style="margin-top:28px">Back to the feed</button>
+</section>
+
+<script>
+'use strict';
+
+/* =========================================================
+   1. CONTENT SOURCES  (all CORS-enabled, no keys)
+   ========================================================= */
+
+const TOPICS = {
+  space:      {label:'Space',        tdb:17, terms:['nebula','exoplanet','spacecraft','galaxy','asteroid','black hole','space telescope','lunar mission','comet','solar wind','neutron star','Mars rover']},
+  biology:    {label:'Life on earth',tdb:27, terms:['deep sea creature','symbiosis','insect behaviour','migration bird','fungus','octopus','extremophile','seed dispersal','venom','coral reef','primate','mimicry']},
+  tech:       {label:'Computing',    tdb:18, terms:['computer architecture','cryptography','operating system','network protocol','programming language history','semiconductor','data structure','early computer','compiler','distributed system']},
+  ai:         {label:'AI',           tdb:18, terms:['machine learning','neural network','artificial intelligence history','natural language processing','computer vision','reinforcement learning','expert system','Turing test','robotics']},
+  history:    {label:'History',      tdb:23, terms:['ancient engineering','trade route','archaeological site','maritime history','lost city','dynasty','revolution history','manuscript','shipwreck','empire']},
+  psychology: {label:'How minds work',tdb:9, terms:['cognitive bias','memory psychology','perception illusion','sleep science','habit formation','attention psychology','decision making','emotion research']},
+  engineering:{label:'Engineering',  tdb:9,  terms:['bridge engineering','structural failure','tunnel construction','power grid','water system','materials science','mechanism','manufacturing process','antenna','sensor']},
+  art:        {label:'Art & design', tdb:25, terms:['typography history','architecture movement','printmaking','colour theory','industrial design','textile','ceramics','mural','photography history']},
+  music:      {label:'Music',        tdb:12, terms:['musical instrument','music theory','recording technology','folk music tradition','synthesizer','acoustics','composer']},
+  earth:      {label:'Earth',        tdb:27, terms:['volcano','ocean current','weather phenomenon','cave','glacier','earthquake','island formation','monsoon','mineral']},
+  maths:      {label:'Maths',        tdb:19, terms:['number theory','geometry','probability','famous proof','topology','prime numbers','mathematician','paradox']},
+  food:       {label:'Food',         tdb:9,  terms:['fermentation','spice trade','traditional dish','agriculture crop','preservation food','cheese','bread history','tea','chili']},
+  language:   {label:'Language',     tdb:9,  terms:['writing system','etymology','endangered language','sign language','loanword','phonetics','script history']},
+  seasia:     {label:'Southeast Asia',tdb:22,terms:['Philippines history','Austronesian','Visayas','Southeast Asian architecture','Filipino culture','Cebu','precolonial Philippines','Malay archipelago','Philippine biodiversity']}
+};
+
+/* Original encouragement cards — written for this feed, not quotes. */
+const POSITIVE = [
+  {t:"One bad hour",  b:"A rough hour is an hour, not a verdict on the day. Close the tab, drink some water, and let the next hour be its own thing."},
+  {t:"Thirty seconds",b:"Pick the smallest version of the thing you're avoiding — open the file, write one line, send one message. Starting is the expensive part; you can stop right after."},
+  {t:"You already know more", b:"Compare yourself to the version of you from a year ago, not to whoever you just read about online. That's the only comparison with usable data in it."},
+  {t:"Boring work counts", b:"Most skill is built in the unglamorous middle: the fourth attempt, the cleanup, the second read. Nobody posts that part, which is why it feels like nobody does it."},
+  {t:"Stuck is information", b:"Being stuck usually means the problem is bigger than the step you're taking. Cut it in half and try the smaller half."},
+  {t:"Finish something small", b:"One small finished thing does more for your head than three impressive half-built ones. Pick whichever is closest to done."},
+  {t:"Ask earlier", b:"The question you're embarrassed to ask after two hours is the same question you'd have been thanked for asking after ten minutes."},
+  {t:"Rest is part of the work", b:"Attention is a budget, not a tap. Spending the whole budget on fighting sleepiness leaves nothing for the actual problem."},
+  {t:"Someone needs the thing you nearly didn't build", b:"The tool that feels too simple to bother sharing is usually somebody else's missing piece."},
+  {t:"Write it down", b:"Write down what you just figured out while you still remember why it was hard. Future you will not reconstruct it for free."},
+  {t:"Your pace is a pace", b:"Learning something in six months instead of six weeks still ends with you knowing it."},
+  {t:"The first draft is allowed to be bad", b:"Bad drafts can be edited. Nothing can be done with the perfect version still in your head."},
+  {t:"Notice one thing", b:"Look up from the screen and find one thing in the room you haven't properly looked at this week. That's the whole exercise."},
+  {t:"Credit where it's due", b:"Think of one person whose work made your week easier and tell them. It takes a sentence and it lands harder than you'd expect."},
+  {t:"You can change your mind", b:"Choosing a direction isn't a vow. Six months of information is a good enough reason to pick differently."},
+  {t:"Hard-won, not natural", b:"The people who look naturally good at this were visibly bad at it in a room you weren't in."},
+  {t:"Protect the first hour", b:"Whatever you do in your first clear hour tends to be what actually moves. Spend it on your own work before spending it on everyone else's."},
+  {t:"Done beats documented", b:"Ship it working and messy, then tidy it. A perfect plan for an unbuilt thing helps nobody."},
+  {t:"Small streaks", b:"Twenty minutes a day for a month beats a heroic weekend you need a week to recover from."},
+  {t:"The error message is on your side", b:"It's the only part of the system actively trying to tell you what's wrong. Read all of it, including the boring middle."},
+  {t:"Fix the thing that annoys you daily", b:"The two-minute irritation you hit every morning is worth an afternoon. That's a real return."},
+  {t:"Curiosity is enough reason", b:"You don't need a career justification to learn something. Interesting is a sufficient motive."},
+  {t:"Say the obvious thing", b:"In most rooms, the point nobody has said out loud is the one everybody is waiting for."},
+  {t:"Reread your old work", b:"Open something you wrote or built a year ago. The fact that you'd do it differently now is the measurement."},
+  {t:"One thing at a time", b:"Three half-finished tasks feel like progress and produce nothing. Pick one and let the others wait their turn."},
+  {t:"Leave it half-solved", b:"Stop while you still know the next step. Starting tomorrow is much cheaper than starting cold."},
+  {t:"Nobody is watching as closely as you think", b:"The mistake you're replaying tonight was noticed by fewer people than you, and remembered by none."},
+  {t:"Build for one person", b:"Make the thing for yourself, or for one specific person you know. Designing for everyone produces something for nobody."},
+  {t:"Learning out loud", b:"Explaining what you just learned, badly, to one person is the fastest way to find out whether you learned it."},
+  {t:"Tidy one corner", b:"Clear one small space — a desk, a folder, an inbox label. The point isn't tidiness; it's the feeling of a finished thing."},
+  {t:"Hard days are not forever days", b:"You've been through a stretch like this before and you don't think about it much now. This one will join it."},
+  {t:"Enough for today", b:"At some point the honest move is to stop, not to push. Deciding that deliberately beats drifting into it at midnight."},
+  {t:"Keep the notebook", b:"A list of things you once found interesting becomes, in a year, a surprisingly accurate map of what you actually care about."},
+  {t:"You're allowed to be a beginner again", b:"Being competent at one thing doesn't mean you have to skip the clumsy part of the next thing. Everyone pays that toll."},
+  {t:"Check the assumption", b:"When something makes no sense, the fault is usually in a thing you were sure about and never tested."},
+  {t:"Make it ugly first", b:"Ugly and working teaches you what the thing actually needs. Pretty and broken teaches you nothing."},
+  {t:"Two good hours", b:"Two genuinely focused hours is a strong day. Eight distracted ones only feel like more."},
+  {t:"Celebrate the boring milestone", b:"It runs. It saves. It doesn't crash on bad input. Those are real achievements and they pass unmarked."},
+  {t:"Walk, then decide", b:"A ten-minute walk resolves a surprising share of problems that an hour of staring would not."},
+  {t:"Teach the thing you just struggled with", b:"You will never explain it better than right now, while the confusion is still fresh."},
+  {t:"Patience with the slow part", b:"Every skill has a stretch where effort goes in and nothing visible comes out. That stretch is not failure; it's the shape of the curve."},
+  {t:"Keep one thing that's only for fun", b:"Not every project needs to build toward a goal. One useless, delightful thing keeps the rest sustainable."}
+];
+
+/* =========================================================
+   2. STORE
+   ========================================================= */
+
+const KEY = 'cyanotype.v1';
+const DEFAULTS = {
+  topics:['space','biology','tech','history'],
+  positivity:1,
+  tagW:{}, typeW:{fact:1,quiz:1,onthisday:1,spark:1},
+  seen:[], saved:[], likes:0, onboarded:false
+};
+let S = load();
+
+function load(){
+  try{
+    const raw = localStorage.getItem(KEY);
+    return raw ? Object.assign({},DEFAULTS,JSON.parse(raw)) : Object.assign({},DEFAULTS);
+  }catch(e){ return Object.assign({},DEFAULTS); }
+}
+function save(){
+  try{
+    if(S.seen.length>1500) S.seen = S.seen.slice(-1200);
+    localStorage.setItem(KEY,JSON.stringify(S));
+  }catch(e){/* private mode: run in memory */}
+}
+const seen = new Set(S.seen);
+function markSeen(id){ if(!seen.has(id)){ seen.add(id); S.seen.push(id); save(); } }
+
+/* =========================================================
+   3. FETCHERS
+   ========================================================= */
+
+const el = s => document.querySelector(s);
+const rand = a => a[Math.floor(Math.random()*a.length)];
+const dead = {};                 // source -> consecutive failures
+let tdbLast = 0, tdbPool = [];
+
+function hurt(name){ dead[name]=(dead[name]||0)+1; }
+function heal(name){ dead[name]=0; }
+const broken = name => (dead[name]||0) >= 3;
+
+async function get(url,ms){
+  const c = new AbortController();
+  const t = setTimeout(()=>c.abort(), ms||9000);
+  try{
+    const r = await fetch(url,{signal:c.signal,headers:{'Accept':'application/json'}});
+    if(!r.ok) throw new Error(r.status);
+    return await r.json();
+  } finally { clearTimeout(t); }
+}
+
+function trim(text,maxSentences){
+  const clean = String(text||'').replace(/\s+/g,' ').trim();
+  const parts = clean.match(/[^.!?]+[.!?]+(\s|$)/g);
+  if(!parts) return clean.slice(0,300);
+  let out = '';
+  for(const p of parts){
+    if(out && (out.length + p.length) > 340) break;
+    out += p;
+    if(out.split(/[.!?]+/).length-1 >= maxSentences) break;
+  }
+  return out.trim() || clean.slice(0,300);
+}
+
+/* --- Wikipedia: topic-steered article search --- */
+async function fetchFacts(topicKey){
+  const t = TOPICS[topicKey];
+  const term = rand(t.terms);
+  const offset = Math.floor(Math.random()*40);
+  const url = 'https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*'
+    + '&generator=search&gsrsearch=' + encodeURIComponent(term)
+    + '&gsrlimit=8&gsroffset=' + offset + '&gsrnamespace=0'
+    + '&prop=extracts|pageimages|info&inprop=url&exintro=1&explaintext=1&exlimit=max'
+    + '&piprop=thumbnail&pithumbsize=900';
+  try{
+    const d = await get(url);
+    heal('wiki');
+    const pages = d && d.query && d.query.pages ? Object.values(d.query.pages) : [];
+    return pages.filter(p =>
+        p.extract && p.extract.length > 200 &&
+        !/^List of|disambiguation/i.test(p.title) &&
+        !/may refer to/i.test(p.extract)
+      ).map(p => ({
+        id:'w'+p.pageid, kind:'fact',
+        title:p.title,
+        body:trim(p.extract,3),
+        img:p.thumbnail && p.thumbnail.source,
+        url:p.fullurl || ('https://en.wikipedia.org/?curid='+p.pageid),
+        source:'Wikipedia', tags:[topicKey], why:'matched '+term
+      }));
+  }catch(e){ hurt('wiki'); return []; }
+}
+
+/* --- Wikipedia: on this day --- */
+async function fetchOnThisDay(){
+  const d = new Date();
+  const mm = String(d.getMonth()+1).padStart(2,'0');
+  const dd = String(d.getDate()).padStart(2,'0');
+  try{
+    const r = await get('https://en.wikipedia.org/api/rest_v1/feed/onthisday/events/'+mm+'/'+dd);
+    heal('otd');
+    const list = (r.events||[]).filter(e => e.text && e.year);
+    return list.map(e => {
+      const page = (e.pages||[]).find(p => p.thumbnail) || (e.pages||[])[0] || {};
+      return {
+        id:'o'+e.year+'-'+String(e.text).slice(0,24),
+        kind:'onthisday',
+        year:e.year,
+        title:trim(e.text,2),
+        body:page.extract ? trim(page.extract,2) : '',
+        img:page.thumbnail && page.thumbnail.source,
+        url:page.content_urls && page.content_urls.desktop && page.content_urls.desktop.page,
+        source:'Wikipedia · On this day', tags:['history'], why:"today's date"
+      };
+    });
+  }catch(e){ hurt('otd'); return []; }
+}
+
+/* --- Open Trivia DB: one request per 5s per IP, so batch and cache --- */
+const TDB_TAG = {
+  'Science & Nature':'biology','Science: Computers':'tech','Science: Mathematics':'maths',
+  'History':'history','Geography':'earth','Art':'art','Entertainment: Music':'music',
+  'Animals':'biology','Science: Gadgets':'tech','Mythology':'history','Politics':'history',
+  'General Knowledge':'general'
+};
+async function fetchQuiz(topicKey){
+  if(tdbPool.length) return tdbPool.splice(0,3);
+  const wait = 5400 - (Date.now()-tdbLast);
+  if(wait > 0) return [];
+  tdbLast = Date.now();
+  const cat = TOPICS[topicKey] && TOPICS[topicKey].tdb;
+  const url = 'https://opentdb.com/api.php?amount=20&type=multiple&encode=url3986'
+            + (Math.random()<0.6 && cat ? '&category='+cat : '');
+  try{
+    const d = await get(url);
+    if(d.response_code === 5){ return []; }           // throttled: try later
+    if(d.response_code !== 0 || !d.results) throw new Error('code '+d.response_code);
+    heal('tdb');
+    const dec = s => decodeURIComponent(s);
+    tdbPool = d.results.map((q,i) => {
+      const correct = dec(q.correct_answer);
+      const opts = q.incorrect_answers.map(dec).concat([correct]);
+      for(let j=opts.length-1;j>0;j--){ const k=Math.floor(Math.random()*(j+1)); [opts[j],opts[k]]=[opts[k],opts[j]]; }
+      const category = dec(q.category);
+      return {
+        id:'q'+Date.now()+'-'+i, kind:'quiz',
+        title:dec(q.question), opts, correct,
+        source:'Open Trivia DB · '+category,
+        tags:[TDB_TAG[category] || 'general'],
+        why:'a question in '+category
+      };
+    });
+    return tdbPool.splice(0,3);
+  }catch(e){ hurt('tdb'); return []; }
+}
+
+/* --- quick curiosity fact --- */
+async function fetchSpark(){
+  try{
+    const d = await get('https://uselessfacts.jsph.pl/api/v2/facts/random?language=en',6000);
+    heal('spark');
+    if(!d || !d.text) return [];
+    return [{
+      id:'s'+(d.id||Date.now()), kind:'spark',
+      title:'Huh.', body:String(d.text).replace(/\s+/g,' ').trim(),
+      url:d.source_url, source:d.source || 'Useless Facts',
+      tags:['general'], why:'a palate cleanser'
+    }];
+  }catch(e){ hurt('spark'); return []; }
+}
+
+function makePositive(){
+  const pick = rand(POSITIVE);
+  return {
+    id:'p'+pick.t, kind:'positive', title:pick.t, body:pick.b,
+    source:'Written for this feed', tags:['encouragement'],
+    why:"you asked for encouragement " + (S.positivity===2 ? 'often' : 'now and then')
+  };
+}
+
+/* =========================================================
+   4. SAMPLER  — tag-weighted with a deliberate random slot
+   ========================================================= */
+
+const W = (map,k) => (map[k] === undefined ? 1 : map[k]);
+
+function pickWeighted(entries){               // [[key,weight],...]
+  const total = entries.reduce((s,e)=>s+Math.max(e[1],0.01),0);
+  let r = Math.random()*total;
+  for(const [k,w] of entries){ r -= Math.max(w,0.01); if(r<=0) return k; }
+  return entries[entries.length-1][0];
+}
+
+function pickTopic(){
+  const list = (S.topics.length ? S.topics : DEFAULTS.topics);
+  if(Math.random() < 0.2) return rand(list);                      // exploration slot
+  return pickWeighted(list.map(t => [t, W(S.tagW,t)]));
+}
+
+function pickKind(){
+  const base = {fact:3.2, quiz:1.4, onthisday:0.9, spark:0.7};
+  const pos  = [0, 0.75, 1.9][S.positivity] || 0;
+  const entries = Object.keys(base)
+    .filter(k => !broken(k==='fact'?'wiki':k==='onthisday'?'otd':k==='quiz'?'tdb':'spark'))
+    .map(k => [k, base[k] * W(S.typeW,k)]);
+  if(pos > 0) entries.push(['positive', pos]);
+  if(!entries.length) return 'positive';
+  if(Math.random() < 0.18) return rand(entries)[0];               // exploration slot
+  return pickWeighted(entries);
+}
+
+/* caches so one network call feeds several cards */
+const cache = {fact:[], onthisday:[], spark:[]};
+let filling = false;
+const queue = [];
+
+async function produce(){
+  const kind = pickKind();
+  if(kind === 'positive') return [makePositive()];
+  if(kind === 'quiz')     return await fetchQuiz(pickTopic());
+  if(cache[kind] && cache[kind].length) return [cache[kind].shift()];
+  let got = [];
+  if(kind === 'fact')      got = await fetchFacts(pickTopic());
+  if(kind === 'onthisday') got = await fetchOnThisDay();
+  if(kind === 'spark')     got = await fetchSpark();
+  if(cache[kind]) cache[kind] = cache[kind].concat(got.slice(1));
+  return got.slice(0,1);
+}
+
+async function fill(target){
+  if(filling) return;
+  filling = true;
+  el('#load').classList.add('on');
+  let tries = 0;
+  while(queue.length < target && tries < 14){
+    tries++;
+    let batch = [];
+    try{ batch = await produce(); }catch(e){ batch = []; }
+    for(const c of batch){
+      if(!c || !c.id || seen.has(c.id) || queue.some(q=>q.id===c.id)) continue;
+      queue.push(c);
+    }
+    if(!batch.length && tries > 5 && S.positivity > 0) queue.push(makePositive());
+  }
+  if(!queue.length){
+    queue.push({
+      id:'status'+Date.now(), kind:'status',
+      title:"Can't reach the sources",
+      body:"Wikipedia and the trivia database aren't answering right now. Check your connection — the feed picks up again as soon as they do.",
+      source:'Status', tags:[], why:'every source failed', retry:true
+    });
+  }
+  el('#load').classList.remove('on');
+  filling = false;
+}
+
+/* =========================================================
+   5. RENDER
+   ========================================================= */
+
+const KIND_LABEL = {fact:'Article',quiz:'Question',onthisday:'On this day',spark:'Oddity',positive:'Note to self',status:'Status'};
+
+function cardEl(c){
+  const art = document.createElement('article');
+  art.className = 'card';
+  art.dataset.kind = c.kind;
+  art.dataset.id = c.id;
+
+  const stripe = document.createElement('div');
+  stripe.className = 'stripe';
+  art.appendChild(stripe);
+
+  const inner = document.createElement('div');
+  inner.className = 'inner';
+
+  const content = document.createElement('div');
+  content.className = 'content';
+
+  const src = document.createElement('div');
+  src.className = 'src reveal';
+  src.innerHTML = '<b>'+esc(KIND_LABEL[c.kind]||'')+'</b><span class="dot">/</span><span>'+esc(c.source||'')+'</span>';
+  inner.appendChild(src);
+
+  if(c.img){
+    const fig = document.createElement('figure');
+    fig.className = 'reveal';
+    const img = document.createElement('img');
+    img.src = c.img; img.alt = ''; img.loading = 'lazy'; img.decoding = 'async';
+    img.onerror = () => fig.remove();
+    fig.appendChild(img);
+    content.appendChild(fig);
+  }
+
+  const block = document.createElement('div');
+  block.className = 'reveal';
+
+  if(c.kind === 'onthisday'){
+    const y = document.createElement('p'); y.className='year'; y.textContent = c.year;
+    block.appendChild(y);
+  }
+
+  const h = document.createElement('h2');
+  h.innerHTML = c.kind === 'quiz' ? decodeEntities(c.title) : esc(c.title);
+  block.appendChild(h);
+
+  if(c.body){
+    const p = document.createElement('p');
+    p.className = 'body';
+    p.textContent = c.body;
+    block.appendChild(p);
+  }
+
+  if(c.kind === 'quiz'){
+    const ul = document.createElement('ul'); ul.className='opts';
+    const verdict = document.createElement('p');
+    verdict.className='verdict'; verdict.setAttribute('aria-live','polite');
+    c.opts.forEach((o,i) => {
+      const li = document.createElement('li');
+      const b = document.createElement('button');
+      b.type='button'; b.className='opt';
+      b.innerHTML = '<span class="key">'+'ABCD'[i]+'</span><span>'+decodeEntities(o)+'</span>';
+      b.onclick = () => {
+        if(ul.dataset.done) return;
+        ul.dataset.done = '1';
+        const right = o === c.correct;
+        ul.querySelectorAll('.opt').forEach((btn,j) => {
+          btn.disabled = true;
+          if(c.opts[j] === c.correct) btn.dataset.state='right';
+          else if(j===i) btn.dataset.state='wrong';
+        });
+        verdict.textContent = right ? 'Correct.' : 'It was ' + stripTags(decodeEntities(c.correct)) + '.';
+        nudge(c, right ? 0.35 : 0.1);
+      };
+      li.appendChild(b); ul.appendChild(li);
+    });
+    block.appendChild(ul);
+    block.appendChild(verdict);
+  }
+
+  if(c.retry){
+    const b = document.createElement('button');
+    b.className='ghost'; b.type='button'; b.textContent='Try again';
+    b.onclick = async () => { Object.keys(dead).forEach(k=>dead[k]=0); await fill(4); render(); };
+    block.appendChild(b);
+  }
+
+  content.appendChild(block);
+  inner.appendChild(content);
+  art.appendChild(inner);
+
+  const why = document.createElement('div');
+  why.className = 'why';
+  why.innerHTML = '<b>Why you got this:</b> ' + esc(c.why || 'a random slot in the mix')
+    + (c.tags && c.tags.length ? ' &nbsp;·&nbsp; tagged ' + c.tags.map(t => (TOPICS[t]&&TOPICS[t].label)||t).join(', ') : '');
+  art.appendChild(why);
+
+  const acts = document.createElement('div');
+  acts.className = 'acts';
+  if(c.kind !== 'status'){
+    acts.appendChild(actBtn('＋','More like this', () => { nudge(c, 1); flash(acts,0); }));
+    acts.appendChild(sep());
+    acts.appendChild(actBtn('－','Less like this', () => { nudge(c, -1); flash(acts,2); next(); }));
+    acts.appendChild(sep());
+  }
+  const isSaved = S.saved.some(s => s.id === c.id);
+  const savedBtn = actBtn(isSaved?'✓':'↓', isSaved?'Saved':'Save', (b) => {
+    const at = S.saved.findIndex(s => s.id === c.id);
+    if(at >= 0){ S.saved.splice(at,1); b.dataset.on='false'; b.querySelector('.glyph').textContent='↓'; b.querySelector('.lbl').textContent='Save'; }
+    else { S.saved.unshift({id:c.id,title:stripTags(decodeEntities(c.title)),url:c.url,source:c.source}); b.dataset.on='true'; b.querySelector('.glyph').textContent='✓'; b.querySelector('.lbl').textContent='Saved'; }
+    save();
+  });
+  savedBtn.dataset.on = isSaved ? 'true':'false';
+  acts.appendChild(savedBtn);
+  acts.appendChild(sep());
+  if(c.url){
+    const a = document.createElement('a');
+    a.href = c.url; a.target = '_blank'; a.rel = 'noopener';
+    a.style.textDecoration = 'none';
+    a.innerHTML = '<span class="glyph">◰</span><span class="lbl">Read it</span>';
+    acts.appendChild(a);
+  }else{
+    acts.appendChild(actBtn('?','Why this', () => why.classList.toggle('open')));
+  }
+  art.appendChild(acts);
+  return art;
+}
+
+function actBtn(glyph,label,fn){
+  const b = document.createElement('button');
+  b.type='button';
+  b.innerHTML = '<span class="glyph">'+glyph+'</span><span class="lbl">'+label+'</span>';
+  b.setAttribute('aria-label',label);
+  b.onclick = () => fn(b);
+  return b;
+}
+function sep(){ const d=document.createElement('div'); d.className='sep'; return d; }
+function flash(acts,i){ const b=acts.querySelectorAll('button')[i]; if(!b) return; b.dataset.on='true'; setTimeout(()=>b.dataset.on='false',900); }
+
+function esc(s){ const d=document.createElement('div'); d.textContent=String(s==null?'':s); return d.innerHTML; }
+function decodeEntities(s){ const t=document.createElement('textarea'); t.innerHTML=String(s==null?'':s); return esc(t.value); }
+function stripTags(s){ const d=document.createElement('div'); d.innerHTML=String(s==null?'':s); return d.textContent; }
+
+/* learning: move tag + type weights */
+function nudge(c, dir){
+  const step = 0.55 * dir;
+  (c.tags||[]).forEach(t => {
+    S.tagW[t] = Math.min(4, Math.max(0.12, W(S.tagW,t) + step));
+  });
+  if(c.kind !== 'positive'){
+    S.typeW[c.kind] = Math.min(3, Math.max(0.2, W(S.typeW,c.kind) + step*0.5));
+  }
+  if(dir > 0) S.likes++;
+  save();
+}
+
+/* =========================================================
+   6. FEED CONTROLLER
+   ========================================================= */
+
+const feed = el('#feed');
+const io = new IntersectionObserver(entries => {
+  entries.forEach(e => {
+    if(e.intersectionRatio > 0.6){
+      e.target.classList.add('in');
+      markSeen(e.target.dataset.id);
+      const kids = Array.from(feed.children);
+      if(kids.indexOf(e.target) >= kids.length - 3){ fill(6).then(render); }
+    }
+  });
+},{root:feed,threshold:[0,0.6]});
+
+function render(){
+  while(queue.length){
+    const c = queue.shift();
+    const node = cardEl(c);
+    feed.appendChild(node);
+    io.observe(node);
+  }
+  const h = el('#hint');
+  if(feed.children.length > 1 && !h.hidden && !sessionStorage.getItem('cy.hint')){
+    setTimeout(()=>{ h.style.opacity='0'; sessionStorage.setItem('cy.hint','1'); }, 4200);
+  }
+}
+function next(){
+  const top = feed.scrollTop;
+  feed.scrollTo({top: top + feed.clientHeight, behavior:'smooth'});
+}
+document.addEventListener('keydown', e => {
+  if(el('#sheet-tune').hidden === false || el('#sheet-saved').hidden === false) return;
+  if(e.key === 'ArrowDown' || e.key === 'j'){ e.preventDefault(); next(); }
+  if(e.key === 'ArrowUp'   || e.key === 'k'){ e.preventDefault(); feed.scrollTo({top:feed.scrollTop - feed.clientHeight, behavior:'smooth'}); }
+});
+
+/* =========================================================
+   7. SHEETS
+   ========================================================= */
+
+function buildChips(){
+  const wrap = el('#topic-chips');
+  wrap.innerHTML = '';
+  Object.keys(TOPICS).forEach(k => {
+    const b = document.createElement('button');
+    b.type='button'; b.className='chip'; b.textContent = TOPICS[k].label;
+    b.setAttribute('aria-pressed', S.topics.includes(k) ? 'true':'false');
+    b.onclick = () => {
+      const on = b.getAttribute('aria-pressed') === 'true';
+      if(on){ if(S.topics.length<=1) return; S.topics = S.topics.filter(x=>x!==k); }
+      else S.topics.push(k);
+      b.setAttribute('aria-pressed', on?'false':'true');
+      save();
+    };
+    wrap.appendChild(b);
+  });
+}
+function buildSeg(){
+  el('#pos-seg').querySelectorAll('button').forEach(b => {
+    b.setAttribute('aria-pressed', Number(b.dataset.v) === S.positivity ? 'true':'false');
+    b.onclick = () => {
+      S.positivity = Number(b.dataset.v); save();
+      el('#pos-seg').querySelectorAll('button').forEach(x =>
+        x.setAttribute('aria-pressed', x===b ? 'true':'false'));
+    };
+  });
+}
+function buildSaved(){
+  const list = el('#saved-list');
+  list.innerHTML = '';
+  if(!S.saved.length){
+    list.innerHTML = '<p class="empty">Nothing saved yet. Tap <em>Save</em> on anything you want to come back to — it stays in this browser.</p>';
+    return;
+  }
+  S.saved.forEach(s => {
+    const d = document.createElement('div'); d.className='saved-item';
+    const a = document.createElement(s.url?'a':'span');
+    a.className='t'; a.textContent = s.title;
+    if(s.url){ a.href = s.url; a.target='_blank'; a.rel='noopener'; }
+    const m = document.createElement('div'); m.className='m'; m.textContent = s.source || '';
+    d.appendChild(a); d.appendChild(m); list.appendChild(d);
+  });
+}
+
+function openTune(){ buildChips(); buildSeg(); el('#sheet-tune').hidden = false; }
+function startFeed(){
+  el('#sheet-tune').hidden = true;
+  el('#top').hidden = false; feed.hidden = false; el('#hint').hidden = false;
+  S.onboarded = true; save();
+  if(!feed.children.length) fill(5).then(render);
+  else fill(4).then(render);
+}
+
+el('#btn-start').onclick = startFeed;
+el('#btn-tune').onclick = openTune;
+el('#btn-saved').onclick = () => { buildSaved(); el('#sheet-saved').hidden = false; };
+el('#btn-close-saved').onclick = () => { el('#sheet-saved').hidden = true; };
+el('#btn-reset').onclick = () => {
+  S.tagW = {}; S.typeW = {}; S.seen = []; S.likes = 0; seen.clear();
+  queue.length = 0; Object.keys(cache).forEach(k=>cache[k]=[]); tdbPool = [];
+  feed.innerHTML = ''; save();
+  el('#btn-reset').textContent = 'Cleared — pick your topics and start again';
+};
+
+/* boot */
+if(S.onboarded){ startFeed(); } else { openTune(); }
+</script>
+</body>
+</html>
