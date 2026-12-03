@@ -26,11 +26,29 @@ with no proxy.
 
 ### Ranking
 
-Each card carries tags. **More like this** / **Less like this** move a weight per
-tag and per card type. Selection is weighted-random with a deliberate ~20%
+There is no onboarding and no setup — the feed starts on every topic at equal
+weight and diverges as you use it.
+
+It learns from implicit signals first, the way a social feed does:
+
+| Signal | Effect |
+|---|---|
+| Card held the screen > 11s | strong positive |
+| Held 5.5–11s | mild positive |
+| Scrolled past in < 2.5s | mild negative |
+| Opened the source link | strong positive |
+| Saved | strong positive |
+
+**More like this** / **Less like this** are explicit overrides on top of that,
+and move a weight per tag and per card type. Selection is weighted-random with a deliberate ~20%
 uniform slot, so a disliked topic drops to roughly 8% of the mix but never
 reaches zero — the feed can still surprise you. **Why this** on any card shows
-what pulled it in.
+what pulled it in, and the Tune panel shows every weight it has learned so far,
+with the option to drop topics from the pool entirely.
+
+State lives in `localStorage`, so it persists per browser with no database.
+Served from a sandboxed frame (an embedded preview, say) storage may be blocked,
+and the feed will restart each visit; the Tune panel says so when that happens.
 
 ## Running it
 

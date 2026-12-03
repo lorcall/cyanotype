@@ -162,6 +162,7 @@ h2{
   padding:max(26px,env(safe-area-inset-top)) var(--pad) max(26px,env(safe-area-inset-bottom));
 }
 .sheet[hidden]{display:none}
+.sheet>*{flex:0 0 auto}
 .sheet h1{font-family:var(--serif);font-weight:400;font-size:clamp(30px,8vw,42px);line-height:1.08;letter-spacing:-.02em;margin:6px 0 10px;max-width:20ch}
 .sheet h1 i{font-style:italic}
 .sheet p.lede{font-family:var(--serif);font-weight:300;font-size:17px;line-height:1.6;color:var(--paper-dim);max-width:38ch;margin:0 0 26px}
@@ -181,6 +182,11 @@ h2{
   font-size:15px;font-weight:600;border-radius:2px;letter-spacing:.01em;
 }
 .ghost{margin-top:14px;padding:13px;width:100%;max-width:380px;border:1px solid var(--rule);border-radius:2px;font-size:13.5px;color:var(--paper-dim)}
+.note{font-size:12.5px;line-height:1.5;color:var(--paper-faint);margin:-4px 0 12px;max-width:40ch}
+.learn-row{display:flex;justify-content:space-between;gap:14px;padding:9px 0;border-bottom:1px solid var(--rule);font-size:13.5px}
+.learn-row span:last-child{color:var(--paper-faint);font-variant-numeric:tabular-nums}
+.learn-row.up span:last-child{color:var(--celadon)}
+.learn-row.down span:last-child{color:#C98A9A}
 .fine{font-size:11.5px;line-height:1.6;color:var(--paper-faint);margin:30px 0 0;max-width:42ch}
 .fine a{color:var(--paper-faint);text-decoration:underline}
 .saved-item{border-top:1px solid var(--rule);padding:14px 0}
@@ -217,8 +223,11 @@ h2{
 
 <!-- onboarding / tuning -->
 <section class="sheet" id="sheet-tune" hidden>
-  <h1>What are you <i>curious</i> about?</h1>
-  <p class="lede">Pick a few. The feed starts here and then follows what you tell it to show more of.</p>
+  <h1>How the feed is <i>tuned</i></h1>
+  <p class="lede">It learns on its own from what you linger on, open and save. Everything below is an override, not a requirement.</p>
+  <div id="learned"></div>
+  <h3>Topics in the pool</h3>
+  <p class="note">All on to start. Switch off anything you never want to see.</p>
   <div class="chips" id="topic-chips"></div>
   <h3>How much encouragement in the mix?</h3>
   <div class="seg" id="pos-seg">
@@ -226,8 +235,9 @@ h2{
     <button type="button" data-v="1">Now and then</button>
     <button type="button" data-v="2">Often</button>
   </div>
-  <button class="go" id="btn-start" type="button">Start reading</button>
+  <button class="go" id="btn-start" type="button">Back to the feed</button>
   <button class="ghost" id="btn-reset" type="button">Forget what I've liked and start over</button>
+  <p class="fine" id="storage-warn" hidden style="color:#C98A9A">This frame won't let the page save anything, so the feed restarts each time you open it. Served from your own domain, it remembers.</p>
   <p class="fine">Articles and quiz questions come from <a href="https://en.wikipedia.org" target="_blank" rel="noopener">Wikipedia</a> and the <a href="https://opentdb.com" target="_blank" rel="noopener">Open Trivia Database</a>, both CC BY-SA 4.0. Everything you like, save or skip stays in this browser — there is no account and no server.</p>
 </section>
 
@@ -314,24 +324,29 @@ const POSITIVE = [
 
 const KEY = 'cyanotype.v1';
 const DEFAULTS = {
-  topics:['space','biology','tech','history'],
+  topics:null,            // null = every topic, narrowed only if you switch some off
   positivity:1,
   tagW:{}, typeW:{fact:1,quiz:1,onthisday:1,spark:1},
   seen:[], saved:[], likes:0, onboarded:false
 };
 let S = load();
 
+let storageOK = true;
 function load(){
   try{
+    localStorage.setItem(KEY+'.probe','1'); localStorage.removeItem(KEY+'.probe');
     const raw = localStorage.getItem(KEY);
     return raw ? Object.assign({},DEFAULTS,JSON.parse(raw)) : Object.assign({},DEFAULTS);
-  }catch(e){ return Object.assign({},DEFAULTS); }
+  }catch(e){ storageOK = false; return Object.assign({},DEFAULTS); }
+}
+function activeTopics(){
+  return (S.topics && S.topics.length) ? S.topics : Object.keys(TOPICS);
 }
 function save(){
   try{
     if(S.seen.length>1500) S.seen = S.seen.slice(-1200);
     localStorage.setItem(KEY,JSON.stringify(S));
-  }catch(e){/* private mode: run in memory */}
+  }catch(e){ storageOK = false; }   // sandboxed frame or private mode: run in memory
 }
 const seen = new Set(S.seen);
 function markSeen(id){ if(!seen.has(id)){ seen.add(id); S.seen.push(id); save(); } }
@@ -502,7 +517,7 @@ function pickWeighted(entries){               // [[key,weight],...]
 }
 
 function pickTopic(){
-  const list = (S.topics.length ? S.topics : DEFAULTS.topics);
+  const list = activeTopics();
   if(Math.random() < 0.2) return rand(list);                      // exploration slot
   return pickWeighted(list.map(t => [t, W(S.tagW,t)]));
 }
@@ -573,6 +588,7 @@ const KIND_LABEL = {fact:'Article',quiz:'Question',onthisday:'On this day',spark
 function cardEl(c){
   const art = document.createElement('article');
   art.className = 'card';
+  art.__card = c;
   art.dataset.kind = c.kind;
   art.dataset.id = c.id;
 
@@ -676,7 +692,7 @@ function cardEl(c){
   const savedBtn = actBtn(isSaved?'✓':'↓', isSaved?'Saved':'Save', (b) => {
     const at = S.saved.findIndex(s => s.id === c.id);
     if(at >= 0){ S.saved.splice(at,1); b.dataset.on='false'; b.querySelector('.glyph').textContent='↓'; b.querySelector('.lbl').textContent='Save'; }
-    else { S.saved.unshift({id:c.id,title:stripTags(decodeEntities(c.title)),url:c.url,source:c.source}); b.dataset.on='true'; b.querySelector('.glyph').textContent='✓'; b.querySelector('.lbl').textContent='Saved'; }
+    else { S.saved.unshift({id:c.id,title:stripTags(decodeEntities(c.title)),url:c.url,source:c.source}); b.dataset.on='true'; b.querySelector('.glyph').textContent='✓'; b.querySelector('.lbl').textContent='Saved'; nudge(c, 0.7); }
     save();
   });
   savedBtn.dataset.on = isSaved ? 'true':'false';
@@ -686,6 +702,7 @@ function cardEl(c){
     const a = document.createElement('a');
     a.href = c.url; a.target = '_blank'; a.rel = 'noopener';
     a.style.textDecoration = 'none';
+    a.addEventListener('click', () => nudge(c, 0.9));
     a.innerHTML = '<span class="glyph">◰</span><span class="lbl">Read it</span>';
     acts.appendChild(a);
   }else{
@@ -710,8 +727,9 @@ function esc(s){ const d=document.createElement('div'); d.textContent=String(s==
 function decodeEntities(s){ const t=document.createElement('textarea'); t.innerHTML=String(s==null?'':s); return esc(t.value); }
 function stripTags(s){ const d=document.createElement('div'); d.innerHTML=String(s==null?'':s); return d.textContent; }
 
-/* learning: move tag + type weights */
+/* learning: move tag + type weights. dir is a multiplier: 1 = an explicit tap. */
 function nudge(c, dir){
+  if(!c || c.kind === 'status') return;
   const step = 0.55 * dir;
   (c.tags||[]).forEach(t => {
     S.tagW[t] = Math.min(4, Math.max(0.12, W(S.tagW,t) + step));
@@ -723,6 +741,19 @@ function nudge(c, dir){
   save();
 }
 
+/* implicit signals: how long a card held the screen, and what you did with it */
+function implicit(node){
+  const c = node.__card;
+  if(!c || node.__scored || !node.__enter) return;
+  node.__scored = true;
+  const ms = Date.now() - node.__enter;
+  let dir = 0;
+  if(ms < 2500)      dir = -0.30;        // skipped past it
+  else if(ms > 11000) dir =  0.45;       // actually read it
+  else if(ms > 5500)  dir =  0.22;
+  if(dir) nudge(c, dir);
+}
+
 /* =========================================================
    6. FEED CONTROLLER
    ========================================================= */
@@ -730,14 +761,16 @@ function nudge(c, dir){
 const feed = el('#feed');
 const io = new IntersectionObserver(entries => {
   entries.forEach(e => {
+    if(e.intersectionRatio <= 0.1 && e.target.__enter){ implicit(e.target); }
     if(e.intersectionRatio > 0.6){
       e.target.classList.add('in');
+      if(!e.target.__enter) e.target.__enter = Date.now();
       markSeen(e.target.dataset.id);
       const kids = Array.from(feed.children);
       if(kids.indexOf(e.target) >= kids.length - 3){ fill(6).then(render); }
     }
   });
-},{root:feed,threshold:[0,0.6]});
+},{root:feed,threshold:[0,0.1,0.6]});
 
 function render(){
   while(queue.length){
@@ -765,15 +798,37 @@ document.addEventListener('keydown', e => {
    7. SHEETS
    ========================================================= */
 
+function buildLearned(){
+  const box = el('#learned');
+  const rows = Object.keys(TOPICS)
+    .map(k => [k, W(S.tagW,k)])
+    .filter(r => Math.abs(r[1]-1) > 0.08)
+    .sort((a,b) => b[1]-a[1]);
+  if(!rows.length){
+    box.innerHTML = '<p class="note" style="margin:0 0 4px">Nothing learned yet — it starts even and shifts as you read. Linger on something and it notices.</p>';
+    return;
+  }
+  const show = rows.slice(0,4).concat(rows.length>5 ? rows.slice(-2) : []);
+  const seenK = new Set();
+  box.innerHTML = '<h3 style="margin-top:4px">What it thinks you like</h3>' + show.filter(r => {
+      if(seenK.has(r[0])) return false; seenK.add(r[0]); return true;
+    }).map(([k,w]) => {
+      const pct = Math.round((w-1)*100);
+      return '<div class="learn-row ' + (w>1?'up':'down') + '"><span>' + esc(TOPICS[k].label)
+           + '</span><span>' + (pct>0?'+':'') + pct + '%</span></div>';
+    }).join('');
+}
+
 function buildChips(){
   const wrap = el('#topic-chips');
   wrap.innerHTML = '';
   Object.keys(TOPICS).forEach(k => {
     const b = document.createElement('button');
     b.type='button'; b.className='chip'; b.textContent = TOPICS[k].label;
-    b.setAttribute('aria-pressed', S.topics.includes(k) ? 'true':'false');
+    b.setAttribute('aria-pressed', activeTopics().includes(k) ? 'true':'false');
     b.onclick = () => {
       const on = b.getAttribute('aria-pressed') === 'true';
+      if(!S.topics) S.topics = Object.keys(TOPICS).slice();
       if(on){ if(S.topics.length<=1) return; S.topics = S.topics.filter(x=>x!==k); }
       else S.topics.push(k);
       b.setAttribute('aria-pressed', on?'false':'true');
@@ -809,11 +864,16 @@ function buildSaved(){
   });
 }
 
-function openTune(){ buildChips(); buildSeg(); el('#sheet-tune').hidden = false; }
+function openTune(){
+  buildLearned(); buildChips(); buildSeg();
+  const warn = el('#storage-warn');
+  warn.hidden = storageOK;
+  el('#sheet-tune').hidden = false;
+}
 function startFeed(){
   el('#sheet-tune').hidden = true;
   el('#top').hidden = false; feed.hidden = false; el('#hint').hidden = false;
-  S.onboarded = true; save();
+  save();
   if(!feed.children.length) fill(5).then(render);
   else fill(4).then(render);
 }
@@ -823,14 +883,15 @@ el('#btn-tune').onclick = openTune;
 el('#btn-saved').onclick = () => { buildSaved(); el('#sheet-saved').hidden = false; };
 el('#btn-close-saved').onclick = () => { el('#sheet-saved').hidden = true; };
 el('#btn-reset').onclick = () => {
-  S.tagW = {}; S.typeW = {}; S.seen = []; S.likes = 0; seen.clear();
+  S.tagW = {}; S.typeW = {}; S.seen = []; S.likes = 0; S.topics = null; seen.clear();
   queue.length = 0; Object.keys(cache).forEach(k=>cache[k]=[]); tdbPool = [];
   feed.innerHTML = ''; save();
-  el('#btn-reset').textContent = 'Cleared — pick your topics and start again';
+  buildLearned(); buildChips();
+  el('#btn-reset').textContent = 'Cleared — it starts learning again from here';
 };
 
-/* boot */
-if(S.onboarded){ startFeed(); } else { openTune(); }
+/* boot: straight into the feed, every time */
+startFeed();
 </script>
 </body>
 </html>
