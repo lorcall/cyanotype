@@ -1,0 +1,9 @@
+name = "cyanotype-sync"
+main = "src/worker.js"
+compatibility_date = "2026-01-01"
+
+# Created with:  npx wrangler kv namespace create FEED
+# Paste the id it prints in place of PASTE_YOUR_KV_NAMESPACE_ID.
+[[kv_namespaces]]
+binding = "FEED"
+id = "PASTE_YOUR_KV_NAMESPACE_ID"

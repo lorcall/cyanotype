@@ -182,6 +182,16 @@ h2{
   font-size:15px;font-weight:600;border-radius:2px;letter-spacing:.01em;
 }
 .ghost{margin-top:14px;padding:13px;width:100%;max-width:380px;border:1px solid var(--rule);border-radius:2px;font-size:13.5px;color:var(--paper-dim)}
+.fld{
+  display:block;width:100%;max-width:420px;margin:0 0 9px;padding:12px 13px;
+  background:var(--ink-2);border:1px solid var(--rule);border-radius:2px;
+  color:var(--paper);font-family:var(--sans);font-size:13.5px;
+}
+.fld::placeholder{color:var(--paper-faint)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:2px 0 0;max-width:420px}
+#sync-status{margin-top:12px}
+.ghost.sm{width:auto;margin-top:0;padding:10px 14px;flex:0 0 auto}
+code{font-size:12px;background:var(--ink-3);padding:1px 5px;border-radius:2px}
 .note{font-size:12.5px;line-height:1.5;color:var(--paper-faint);margin:-4px 0 12px;max-width:40ch}
 .learn-row{display:flex;justify-content:space-between;gap:14px;padding:9px 0;border-bottom:1px solid var(--rule);font-size:13.5px}
 .learn-row span:last-child{color:var(--paper-faint);font-variant-numeric:tabular-nums}
@@ -235,10 +245,13 @@ h2{
     <button type="button" data-v="1">Now and then</button>
     <button type="button" data-v="2">Often</button>
   </div>
+  <h3>Sync across devices</h3>
+  <div id="sync-box"></div>
+
   <button class="go" id="btn-start" type="button">Back to the feed</button>
   <button class="ghost" id="btn-reset" type="button">Forget what I've liked and start over</button>
   <p class="fine" id="storage-warn" hidden style="color:#C98A9A">This frame won't let the page save anything, so the feed restarts each time you open it. Served from your own domain, it remembers.</p>
-  <p class="fine">Articles and quiz questions come from <a href="https://en.wikipedia.org" target="_blank" rel="noopener">Wikipedia</a> and the <a href="https://opentdb.com" target="_blank" rel="noopener">Open Trivia Database</a>, both CC BY-SA 4.0. Everything you like, save or skip stays in this browser — there is no account and no server.</p>
+  <p class="fine">Articles and quiz questions come from <a href="https://en.wikipedia.org" target="_blank" rel="noopener">Wikipedia</a> and the <a href="https://opentdb.com" target="_blank" rel="noopener">Open Trivia Database</a>, both CC BY-SA 4.0. Everything you like, save or skip stays in this browser. Turn on sync above and it also goes to a Worker you host yourself, reachable only with your sync key.</p>
 </section>
 
 <!-- saved -->
@@ -327,7 +340,7 @@ const DEFAULTS = {
   topics:null,            // null = every topic, narrowed only if you switch some off
   positivity:1,
   tagW:{}, typeW:{fact:1,quiz:1,onthisday:1,spark:1},
-  seen:[], saved:[], likes:0, onboarded:false
+  seen:[], saved:[], likes:0, onboarded:false, updatedAt:0
 };
 let S = load();
 
@@ -347,6 +360,7 @@ function save(){
     if(S.seen.length>1500) S.seen = S.seen.slice(-1200);
     localStorage.setItem(KEY,JSON.stringify(S));
   }catch(e){ storageOK = false; }   // sandboxed frame or private mode: run in memory
+  if(typeof queueSync === 'function') queueSync();
 }
 const seen = new Set(S.seen);
 function markSeen(id){ if(!seen.has(id)){ seen.add(id); S.seen.push(id); save(); } }
@@ -922,7 +936,7 @@ function buildChips(){
       if(on){ if(S.topics.length<=1) return; S.topics = S.topics.filter(x=>x!==k); }
       else S.topics.push(k);
       b.setAttribute('aria-pressed', on?'false':'true');
-      save();
+      S.updatedAt = Date.now(); save();
     };
     wrap.appendChild(b);
   });
@@ -931,7 +945,7 @@ function buildSeg(){
   el('#pos-seg').querySelectorAll('button').forEach(b => {
     b.setAttribute('aria-pressed', Number(b.dataset.v) === S.positivity ? 'true':'false');
     b.onclick = () => {
-      S.positivity = Number(b.dataset.v); save();
+      S.positivity = Number(b.dataset.v); S.updatedAt = Date.now(); save();
       el('#pos-seg').querySelectorAll('button').forEach(x =>
         x.setAttribute('aria-pressed', x===b ? 'true':'false'));
     };
@@ -955,7 +969,7 @@ function buildSaved(){
 }
 
 function openTune(){
-  buildLearned(); buildChips(); buildSeg();
+  buildLearned(); buildChips(); buildSeg(); buildSync();
   const warn = el('#storage-warn');
   warn.hidden = storageOK;
   el('#sheet-tune').hidden = false;
@@ -988,8 +1002,162 @@ el('#btn-reset').onclick = () => {
   el('#btn-reset').textContent = 'Cleared — it starts learning again from here';
 };
 
+
+/* =========================================================
+   8. SYNC  — optional, one JSON blob in a Cloudflare Worker
+   ========================================================= */
+
+const SKEY = 'cyanotype.sync';
+let sync = {url:'', key:'', rev:0, at:0};
+try{ sync = Object.assign(sync, JSON.parse(localStorage.getItem(SKEY) || '{}')); }catch(e){}
+const syncOn = () => !!(sync.url && sync.key);
+function saveSync(){ try{ localStorage.setItem(SKEY, JSON.stringify(sync)); }catch(e){} }
+function newKey(){
+  const a = new Uint8Array(16); crypto.getRandomValues(a);
+  return Array.from(a).map(x => x.toString(16).padStart(2,'0')).join('');
+}
+const syncURL = () => sync.url.replace(/\/+$/,'') + '/s/' + sync.key;
+
+/* What travels. Deliberately not the whole of S — sync config stays local. */
+function payload(){
+  return {seen:S.seen, saved:S.saved, tagW:S.tagW, typeW:S.typeW,
+          topics:S.topics, positivity:S.positivity, likes:S.likes,
+          updatedAt:S.updatedAt || 0};
+}
+
+/* Merge, never overwrite. Saving something on one device must survive the
+   other device syncing afterwards, so lists union and weights average. */
+function mergeState(local, remote){
+  if(!remote) return local;
+  const union = (x,y) => Array.from(new Set((x||[]).concat(y||[])));
+  const out = Object.assign({}, local);
+  out.seen = union(local.seen, remote.seen).slice(-1500);
+
+  const byId = new Map();
+  (remote.saved||[]).concat(local.saved||[]).forEach(s => {
+    if(s && s.id && !byId.has(s.id)) byId.set(s.id, s);
+  });
+  out.saved = Array.from(byId.values()).slice(0,500);
+
+  const mergeW = (x,y) => {
+    const o = Object.assign({}, x||{});
+    Object.keys(y||{}).forEach(k => { o[k] = (k in o) ? (o[k] + y[k])/2 : y[k]; });
+    return o;
+  };
+  out.tagW  = mergeW(local.tagW,  remote.tagW);
+  out.typeW = mergeW(local.typeW, remote.typeW);
+  out.likes = Math.max(local.likes||0, remote.likes||0);
+
+  // settings aren't mergeable — newest edit wins
+  if((remote.updatedAt||0) > (local.updatedAt||0)){
+    out.topics = remote.topics;
+    out.positivity = remote.positivity;
+    out.updatedAt = remote.updatedAt;
+  }
+  return out;
+}
+
+function applyMerged(merged){
+  Object.assign(S, merged);
+  seen.clear(); S.seen.forEach(id => seen.add(id));
+  save();
+}
+
+let syncBusy = false, pushTimer = null;
+function syncStatus(msg, bad){
+  const n = el('#sync-status');
+  if(n){ n.textContent = msg; n.style.color = bad ? '#C98A9A' : 'var(--paper-faint)'; }
+}
+
+async function pullSync(quiet){
+  if(!syncOn() || syncBusy) return;
+  syncBusy = true;
+  try{
+    const r = await fetch(syncURL(), {cache:'no-store'});
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    const got = await r.json();
+    if(got && got.data) applyMerged(mergeState(payload(), got.data));
+    sync.rev = got.rev || 0; sync.at = Date.now(); saveSync();
+    if(!quiet) syncStatus('Synced just now.');
+  }catch(e){
+    syncStatus("Couldn't reach the sync service — working offline.", true);
+  }finally{ syncBusy = false; }
+}
+
+async function pushSync(){
+  if(!syncOn() || syncBusy) return;
+  syncBusy = true;
+  try{
+    let body = JSON.stringify({rev: sync.rev, data: payload()});
+    let r = await fetch(syncURL(), {method:'PUT', headers:{'Content-Type':'application/json'}, body});
+    if(r.status === 409){                      // another device got there first
+      const cur = await r.json();
+      applyMerged(mergeState(payload(), cur.data));
+      sync.rev = cur.rev;
+      body = JSON.stringify({rev: sync.rev, data: payload()});
+      r = await fetch(syncURL(), {method:'PUT', headers:{'Content-Type':'application/json'}, body});
+    }
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    sync.rev = (await r.json()).rev; sync.at = Date.now(); saveSync();
+    syncStatus('Synced just now.');
+  }catch(e){
+    syncStatus("Couldn't reach the sync service — changes are saved locally.", true);
+  }finally{ syncBusy = false; }
+}
+
+function queueSync(){
+  if(!syncOn()) return;
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(pushSync, 8000);
+}
+document.addEventListener('visibilitychange', () => {
+  if(document.visibilityState === 'hidden' && syncOn()){ clearTimeout(pushTimer); pushSync(); }
+});
+
+function buildSync(){
+  const box = el('#sync-box');
+  if(!box) return;
+  box.innerHTML = '';
+  if(syncOn()){
+    const when = sync.at ? new Date(sync.at).toLocaleString() : 'not yet';
+    box.innerHTML =
+      '<p class="note" style="margin-top:0">Connected. Paste this key on another device, with the same service URL, and both will share saves and weights.</p>' +
+      '<input class="fld" id="sync-show" readonly value="' + esc(sync.key) + '">' +
+      '<div class="row">' +
+        '<button class="ghost sm" id="sync-copy" type="button">Copy key</button>' +
+        '<button class="ghost sm" id="sync-now" type="button">Sync now</button>' +
+        '<button class="ghost sm" id="sync-off" type="button">Disconnect</button>' +
+      '</div>' +
+      '<p class="note" id="sync-status">Last synced: ' + esc(when) + '</p>';
+    el('#sync-copy').onclick = async () => {
+      try{ await navigator.clipboard.writeText(sync.key); syncStatus('Key copied.'); }
+      catch(e){ el('#sync-show').select(); syncStatus('Selected — copy it by hand.'); }
+    };
+    el('#sync-now').onclick = async () => { syncStatus('Syncing…'); await pullSync(); await pushSync(); };
+    el('#sync-off').onclick = () => { sync = {url:'',key:'',rev:0,at:0}; saveSync(); buildSync(); };
+  }else{
+    box.innerHTML =
+      '<p class="note" style="margin-top:0">Off. Everything stays in this browser. Deploy the Worker in <code>/worker</code>, then paste its URL below — leave the key blank on your first device and it makes one.</p>' +
+      '<input class="fld" id="sync-url" placeholder="https://cyanotype-sync.you.workers.dev" value="' + esc(sync.url) + '">' +
+      '<input class="fld" id="sync-key" placeholder="sync key (blank to create one)">' +
+      '<div class="row"><button class="ghost sm" id="sync-on" type="button">Connect</button></div>' +
+      '<p class="note" id="sync-status"></p>';
+    el('#sync-on').onclick = async () => {
+      const u = el('#sync-url').value.trim();
+      const okURL = /^https:\/\/.+/.test(u) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?/.test(u);
+      if(!okURL){ syncStatus('That needs to be the https URL the Worker printed.', true); return; }
+      const k = el('#sync-key').value.trim().toLowerCase();
+      if(k && !/^[a-z0-9]{24,64}$/.test(k)){ syncStatus('A sync key is 24–64 letters and digits.', true); return; }
+      sync = {url:u, key:k || newKey(), rev:0, at:0}; saveSync();
+      buildSync(); syncStatus('Connecting…');
+      await pullSync(); await pushSync(); buildSaved();
+    };
+  }
+}
+
 /* boot: straight into the feed, every time */
 startFeed();
+if(syncOn()) pullSync(true);
 </script>
 </body>
 </html>

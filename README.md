@@ -47,6 +47,9 @@ what pulled it in, and the Tune panel shows every weight it has learned so far,
 with the option to drop topics from the pool entirely.
 
 State lives in `localStorage`, so it persists per browser with no database.
+For more than one device, see [`worker/`](worker/) — a small Cloudflare Worker
+that stores one JSON blob per sync key in KV. Lists union and weights average
+on merge, so a save on your phone survives your desktop syncing after it.
 Served from a sandboxed frame (an embedded preview, say) storage may be blocked,
 and the feed will restart each visit; the Tune panel says so when that happens.
 
